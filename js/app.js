@@ -1,0 +1,90 @@
+import { Store } from './store.js';
+import { firestoreAdapter as adapter } from './adapters/firestoreAdapter.js';
+import { watchAuth, signIn, signOut } from './auth.js';
+import { STORAGE_KEY } from './config.js';
+import { renderCalendar } from './views/calendar.js';
+import { renderSetup } from './views/staff.js';
+import { openLineup } from './views/lineup.js';
+import { addDays, startOfWeek } from './utils.js';
+
+const store = new Store(adapter);
+const ui = { mode: 'week', cursor: new Date() };
+const $ = id => document.getElementById(id);
+const sched = $('schedule'), setup = $('setup'), dlg = $('lineup');
+
+const render = () => { renderCalendar(sched, store, ui); renderSetup(setup, store); };
+store.subscribe(render);
+store.onStatus = s => { $('status').textContent = s === 'saved' ? 'Saved' : 'Not saved. Check your connection.'; };
+
+function move(dir) {
+  ui.cursor = ui.mode === 'week' ? addDays(ui.cursor, 7 * dir) : new Date(ui.cursor.getFullYear(), ui.cursor.getMonth() + dir, 1);
+  render();
+}
+
+sched.addEventListener('click', e => {
+  const day = e.target.closest('[data-day]');
+  if (day) return openLineup(store, day.dataset.day, dlg);
+  const b = e.target.closest('[data-act]'); if (!b) return;
+  const a = b.dataset.act;
+  if (a === 'mode') ui.mode = b.dataset.v;
+  else if (a === 'today') ui.cursor = new Date();
+  else if (a === 'prev') return move(-1);
+  else if (a === 'next') return move(1);
+  else if (a === 'print') return window.print();
+  else if (a === 'copyweek') {
+    const to = startOfWeek(ui.cursor), from = addDays(to, -7);
+    if (store.hasWeek(to) && !confirm('This week already has lineups. Replace them with last week?')) return;
+    return store.copyWeek(from, to);
+  }
+  render();
+});
+
+setup.addEventListener('submit', async e => {
+  e.preventDefault();
+  const f = e.target.elements;
+  await store.addStaff(f.name.value, f.role.value);
+  setup.querySelector('input[name=name]')?.focus();
+});
+setup.addEventListener('click', e => {
+  const id = e.target.dataset.rm;
+  if (id && confirm('Remove this person and all of their scheduled shifts?')) store.removeStaff(id);
+});
+setup.addEventListener('change', e => {
+  const wrap = e.target.closest('[data-shift]'); if (!wrap) return;
+  const [s, en, min] = wrap.querySelectorAll('input');
+  e.target.blur();
+  store.updateShift(wrap.dataset.shift, s.value, en.value, min.value);
+});
+
+document.querySelector('.tabs').addEventListener('click', e => {
+  const t = e.target.dataset.tab; if (!t) return;
+  document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b === e.target));
+  sched.hidden = t !== 'schedule'; setup.hidden = t !== 'setup';
+});
+dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close(); });
+
+// Auth gate
+const MSG = {
+  'auth/invalid-credential': 'Email or password is incorrect.',
+  'auth/invalid-email': 'Enter a valid email address.',
+  'auth/too-many-requests': 'Too many attempts. Wait a few minutes and try again.',
+  'auth/network-request-failed': 'No connection. Check your internet and try again.',
+};
+let started = false;
+watchAuth(user => {
+  document.body.classList.toggle('authed', !!user);
+  $('login').hidden = !!user;
+  if (user && !started) { started = true; store.init(); }
+});
+$('loginForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  const f = e.target.elements;
+  $('loginErr').textContent = '';
+  try { await signIn(f.email.value.trim(), f.password.value); f.password.value = ''; }
+  catch (err) { $('loginErr').textContent = MSG[err.code] || 'Could not sign in. Try again.'; }
+});
+$('signout').addEventListener('click', async () => {
+  await signOut();
+  localStorage.removeItem(STORAGE_KEY);
+  location.reload();
+});

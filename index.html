@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lineup Builder</title>
+<link rel="icon" href="assets/logo.png">
+<link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand"><img src="assets/logo.png" alt="" width="44" height="44"><h1>Lineup Builder</h1></div>
+  <nav class="tabs" role="tablist">
+    <button data-tab="schedule" class="on">Schedule</button>
+    <button data-tab="setup">Staff &amp; shifts</button>
+  </nav>
+  <div class="user"><span id="status"></span><button class="btn alt" id="signout">Sign out</button></div>
+</header>
+<section id="login" class="login" hidden>
+  <form id="loginForm" class="card">
+    <h2>Sign in</h2>
+    <label>Email<input name="email" type="email" required autocomplete="username"></label>
+    <label>Password<input name="password" type="password" required autocomplete="current-password"></label>
+    <p id="loginErr" class="err" role="alert"></p>
+    <button class="btn">Sign in</button>
+  </form>
+</section>
+<main>
+  <section id="schedule"></section>
+  <section id="setup" hidden></section>
+</main>
+<dialog id="lineup"></dialog>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

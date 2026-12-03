@@ -1,0 +1,14 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Replace with the emails of the people allowed to edit lineups.
+    function allowed() {
+      return request.auth != null
+        && request.auth.token.email in ['you@example.com', 'manager@example.com'];
+    }
+    match /lineups/marina-bay {
+      allow read, write: if allowed();
+    }
+    match /{document=**} { allow read, write: if false; }
+  }
+}
