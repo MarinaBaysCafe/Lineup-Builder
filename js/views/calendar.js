@@ -1,8 +1,6 @@
-import { toKey, addDays, startOfWeek, monthGrid, fmtRange, fmtHours, hours, esc, OFF } from '../utils.js';
+import { toKey, addDays, startOfWeek, monthGrid, fmtRange, fmtHours, hours, esc, OFF, DOW, shiftColor } from '../utils.js';
 
-const DOW = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-
-function groups(store, key) {
+export function groups(store, key) {
   const { staff, schedule } = store.state;
   const map = new Map();
   for (const e of schedule[key] || []) {
@@ -25,15 +23,21 @@ export function missingShifts(state, key) {
 function dayCell(store, d, ui) {
   const key = toKey(d), g = groups(store, key), month = ui.mode === 'month';
   const out = month && d.getMonth() !== ui.cursor.getMonth();
-  const label = month ? d.getDate() : `${DOW[(d.getDay() + 6) % 7]} ${d.getDate()}`;
+  const dow = DOW[(d.getDay() + 6) % 7];
   const count = g.filter(x => x.shiftId !== OFF).reduce((n, x) => n + x.names.length, 0);
   const miss = missingShifts(store.state, key);
+  const shifts = store.state.shifts;
   const body = g.length
-    ? g.map(x => `<div class="grp"><span class="tag s-${esc(x.shiftId)}">${x.shiftId === OFF ? 'Off' : fmtRange(x.start, x.end)}</span><span class="names">${x.names.map(n => `<span>${esc(n)}</span>`).join('')}</span></div>`).join('')
-      + (!month && miss.length ? `<span class="cov">Needs ${miss.map(esc).join(', ')}</span>` : '')
-    : (month ? '' : '<span class="empty">No lineup</span>');
-  return `<button class="day${out ? ' out' : ''}${key === toKey(new Date()) ? ' today' : ''}" data-day="${key}">
-    <span class="num">${label} ${month && count ? `<span class="pill">${count}</span>` : ''}${month && miss.length ? '<span class="pill warn" title="Understaffed">!</span>' : ''}</span>${body}</button>`;
+    ? g.map(x => {
+      const c = shiftColor(shifts, x.shiftId);
+      return `<div class="grp"><span class="tag" style="background:${c.bg};color:${c.fg}">${x.shiftId === OFF ? 'Off' : fmtRange(x.start, x.end)}</span><span class="names">${x.names.map(n => `<span>${esc(n)}</span>`).join('')}</span></div>`;
+    }).join('') + (!month && miss.length ? `<span class="cov">Needs ${miss.map(esc).join(', ')}</span>` : '')
+    : (month ? '' : '<span class="empty">No lineup yet. Tap to add.</span>');
+  const head = month
+    ? `<span class="dn">${d.getDate()}</span><span class="marks">${count ? `<span class="pill">${count}</span>` : ''}${miss.length ? '<span class="pill warn" title="Understaffed">!</span>' : ''}</span>`
+    : `<b>${dow}</b><span class="dn">${d.toLocaleDateString('en', { month: 'short', day: 'numeric' })}</span>`;
+  return `<button class="day${out ? ' out' : ''}${key === toKey(new Date()) ? ' today' : ''}" data-day="${key}" aria-label="Edit lineup for ${dow} ${d.toLocaleDateString('en', { month: 'long', day: 'numeric' })}">
+    <span class="dh">${head}</span><span class="db">${body}</span></button>`;
 }
 
 function summary(store, start) {
@@ -45,7 +49,7 @@ function summary(store, start) {
   }
   const rows = store.state.staff.filter(s => t.has(s.id)).map(s =>
     `<tr><td>${esc(s.name)} <span class="role">${esc(s.role || '')}</span></td><td>${t.get(s.id).d}</td><td>${fmtHours(t.get(s.id).h)}</td></tr>`).join('');
-  return rows ? `<div class="card" style="margin-top:16px"><h2>Hours this week</h2><table><tr><th>Staff</th><th>Days</th><th>Scheduled</th></tr>${rows}</table></div>` : '';
+  return rows ? `<div class="card sum"><h2>Hours this week</h2><table><tr><th>Staff</th><th>Days</th><th>Scheduled</th></tr>${rows}</table></div>` : '';
 }
 
 export function renderCalendar(root, store, ui) {
@@ -61,11 +65,16 @@ export function renderCalendar(root, store, ui) {
     cells = `<div class="month">${DOW.map(d => `<div class="dow">${d}</div>`).join('')}${monthGrid(cursor).map(d => dayCell(store, d, ui)).join('')}</div>`;
   }
   root.innerHTML = `<div class="bar">
-    <h2>${title}</h2>
-    <div class="seg"><button data-act="mode" data-v="week" class="${mode === 'week' ? 'on' : ''}">Week</button><button data-act="mode" data-v="month" class="${mode === 'month' ? 'on' : ''}">Month</button></div>
-    <button class="btn alt" data-act="prev">Prev</button>
+    <div class="nav">
+      <button class="btn alt icon" data-act="prev" aria-label="Previous">&#8249;</button>
+      <h2>${title}</h2>
+      <button class="btn alt icon" data-act="next" aria-label="Next">&#8250;</button>
+    </div>
     <button class="btn alt" data-act="today">Today</button>
-    <button class="btn alt" data-act="next">Next</button>
-    ${mode === 'week' ? '<button class="btn alt" data-act="copyweek">Copy last week</button>' : ''}
-    <button class="btn" data-act="print">Print</button></div>${cells}${extra}`;
+    <div class="seg"><button data-act="mode" data-v="week" class="${mode === 'week' ? 'on' : ''}">Week</button><button data-act="mode" data-v="month" class="${mode === 'month' ? 'on' : ''}">Month</button></div>
+    <span class="grow"></span>
+    ${mode === 'week' ? `<button class="btn alt" data-act="copyweek">Copy last week</button>
+    <button class="btn alt" data-act="png">Save PNG</button>
+    <button class="btn" data-act="print">Print</button>` : ''}
+  </div>${mode === 'week' ? '<p class="hint tip">Tap a day to choose who is working.</p>' : ''}${cells}${extra}`;
 }

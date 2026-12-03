@@ -9,7 +9,8 @@ css/styles.css
 assets/logo.png
 js/
   app.js                    wiring: state, events, tabs
-  store.js                  state + actions (addStaff, removeStaff, updateShift, setDay)
+  print.js                  letter landscape week sheet: Save PNG and Print
+  store.js                  state + actions (staff, shifts, setDay, copyWeek)
   config.js                 default shifts, storage key
   auth.js                   Firebase email/password sign-in
   firebase.js               shared Firebase init

@@ -20,3 +20,16 @@ export function hours(start, end) {
   return ((b - a + 1440) % 1440) / 60; // handles shifts past midnight
 }
 export const fmtHours = h => `${+h.toFixed(1)}h`;
+
+export const DOW = ['Mon', 'Tues', 'Wed', 'Thurs', 'Fri', 'Sat', 'Sun'];
+export const SHOP = "Marina Bay's Cafe";
+// Colors for shift tags, picked by the shift's position in the list.
+const PALETTE = [
+  { bg: '#e9dcc9', fg: '#5b3d1c' }, { bg: '#d3e2e7', fg: '#164a5f' }, { bg: '#f1d9b5', fg: '#7a4a12' },
+  { bg: '#cfe3d6', fg: '#1f5a3a' }, { bg: '#e6d3e3', fg: '#5b2a57' }, { bg: '#f3d3cc', fg: '#8a2a1c' },
+];
+export function shiftColor(shifts, id) {
+  if (id === OFF) return { bg: '#e4e0d8', fg: '#555555' };
+  const i = shifts.findIndex(s => s.id === id);
+  return i < 0 ? { bg: '#2a1810', fg: '#f4f0e8' } : PALETTE[i % PALETTE.length];
+}

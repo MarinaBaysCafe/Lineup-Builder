@@ -6,6 +6,7 @@ import { renderCalendar } from './views/calendar.js';
 import { renderSetup } from './views/staff.js';
 import { openLineup } from './views/lineup.js';
 import { addDays, startOfWeek } from './utils.js';
+import { savePng, printWeek } from './print.js';
 
 const store = new Store(adapter);
 const ui = { mode: 'week', cursor: new Date() };
@@ -30,7 +31,8 @@ sched.addEventListener('click', e => {
   else if (a === 'today') ui.cursor = new Date();
   else if (a === 'prev') return move(-1);
   else if (a === 'next') return move(1);
-  else if (a === 'print') return window.print();
+  else if (a === 'print') return printWeek(store, startOfWeek(ui.cursor));
+  else if (a === 'png') return savePng(store, startOfWeek(ui.cursor));
   else if (a === 'copyweek') {
     const to = startOfWeek(ui.cursor), from = addDays(to, -7);
     if (store.hasWeek(to) && !confirm('This week already has lineups. Replace them with last week?')) return;
@@ -42,18 +44,23 @@ sched.addEventListener('click', e => {
 setup.addEventListener('submit', async e => {
   e.preventDefault();
   const f = e.target.elements;
+  if (e.target.dataset.form === 'shift') {
+    await store.addShift(f.label.value, f.start.value, f.end.value, f.min.value);
+    return setup.querySelector('form[data-form=shift] input[name=label]')?.focus();
+  }
   await store.addStaff(f.name.value, f.role.value);
   setup.querySelector('input[name=name]')?.focus();
 });
 setup.addEventListener('click', e => {
-  const id = e.target.dataset.rm;
-  if (id && confirm('Remove this person and all of their scheduled shifts?')) store.removeStaff(id);
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.rm && confirm('Remove this person and all of their scheduled shifts?')) store.removeStaff(b.dataset.rm);
+  if (b.dataset.rmshift && confirm('Remove this shift? Days already saved keep their times.')) store.removeShift(b.dataset.rmshift);
 });
 setup.addEventListener('change', e => {
   const wrap = e.target.closest('[data-shift]'); if (!wrap) return;
-  const [s, en, min] = wrap.querySelectorAll('input');
+  const g = n => wrap.querySelector(`[name=${n}]`).value;
   e.target.blur();
-  store.updateShift(wrap.dataset.shift, s.value, en.value, min.value);
+  store.updateShift(wrap.dataset.shift, { label: g('label'), start: g('start'), end: g('end'), min: g('min') });
 });
 
 document.querySelector('.tabs').addEventListener('click', e => {

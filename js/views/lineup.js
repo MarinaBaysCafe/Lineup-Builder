@@ -19,7 +19,7 @@ export function openLineup(store, key, dlg) {
   }).join('');
 
   dlg.innerHTML = `<div class="dlg"><h2>${date}</h2>
-    ${staff.length ? `<p class="warnline" id="warn" hidden></p><div class="rows">${rows}</div>` : '<p>Add staff in Staff &amp; shifts first.</p>'}
+    ${staff.length ? `<p class="hint">Check the people working. Pick a shift or set custom hours.</p><button class="linkbtn" data-x="all">Select all</button><p class="warnline" id="warn" hidden></p><div class="rows">${rows}</div>` : '<p>Add staff in Staff &amp; shifts first.</p>'}
     <div class="acts"><button class="btn alt" data-x="cancel">Cancel</button>
     ${staff.length ? '<button class="btn danger" data-x="clear">Clear day</button><button class="btn" data-x="save">Save lineup</button>' : ''}</div></div>`;
 
@@ -46,6 +46,12 @@ export function openLineup(store, key, dlg) {
   };
   dlg.onclick = async e => {
     const x = e.target.dataset.x; if (!x) return;
+    if (x === 'all') {
+      const boxes = [...dlg.querySelectorAll('.row [type=checkbox]')], on = !boxes.every(b => b.checked);
+      boxes.forEach(b => { b.checked = on; b.closest('.row').classList.toggle('on', on); });
+      e.target.textContent = on ? 'Select none' : 'Select all';
+      return warn();
+    }
     if (x === 'save') {
       const entries = collect();
       if (entries.some(en => en.shiftId !== OFF && (!en.start || !en.end))) return;

@@ -12,6 +12,7 @@ export class Store {
   async init() {
     const saved = await this.adapter.load();
     if (saved) this.state = { ...this.state, ...saved };
+    if (!this.state.shifts?.length) this.state.shifts = structuredClone(DEFAULT_SHIFTS);
     this.emit();
   }
   subscribe(fn) { this.subs.add(fn); }
@@ -34,9 +35,26 @@ export class Store {
     }
     return this.commit();
   }
-  updateShift(id, start, end, min) {
+  updateShift(id, { label, start, end, min }) {
     const s = this.state.shifts.find(x => x.id === id);
-    if (s && start && end) Object.assign(s, { start, end, min: Math.max(0, parseInt(min) || 0) });
+    if (s) {
+      if (label && label.trim()) s.label = label.trim();
+      if (start && end) Object.assign(s, { start, end });
+      s.min = Math.max(0, parseInt(min) || 0);
+    }
+    return this.commit();
+  }
+  addShift(label, start, end, min) {
+    label = label.trim();
+    if (!label || !start || !end) return;
+    this.state.shifts.push({ id: 'sh-' + uid(), label, start, end, min: Math.max(0, parseInt(min) || 0) });
+    return this.commit();
+  }
+  // Days already scheduled keep their times; they just become custom.
+  removeShift(id) {
+    if (this.state.shifts.length <= 1) return;
+    this.state.shifts = this.state.shifts.filter(s => s.id !== id);
+    for (const list of Object.values(this.state.schedule)) for (const e of list) if (e.shiftId === id) e.shiftId = 'custom';
     return this.commit();
   }
   // Entries store resolved times, so changing a default never rewrites past schedules.
