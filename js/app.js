@@ -6,7 +6,7 @@ import { renderCalendar } from './views/calendar.js';
 import { renderSetup } from './views/staff.js';
 import { openLineup } from './views/lineup.js';
 import { addDays, startOfWeek } from './utils.js';
-import { savePng, printWeek } from './print.js';
+import { savePng, printSheet } from './print.js';
 
 const store = new Store(adapter);
 const ui = { mode: 'week', cursor: new Date() };
@@ -31,8 +31,8 @@ sched.addEventListener('click', e => {
   else if (a === 'today') ui.cursor = new Date();
   else if (a === 'prev') return move(-1);
   else if (a === 'next') return move(1);
-  else if (a === 'print') return printWeek(store, startOfWeek(ui.cursor));
-  else if (a === 'png') return savePng(store, startOfWeek(ui.cursor));
+  else if (a === 'print') return printSheet(store, ui);
+  else if (a === 'png') return savePng(store, ui);
   else if (a === 'copyweek') {
     const to = startOfWeek(ui.cursor), from = addDays(to, -7);
     if (store.hasWeek(to) && !confirm('This week already has lineups. Replace them with last week?')) return;
@@ -40,6 +40,16 @@ sched.addEventListener('click', e => {
   }
   render();
 });
+
+const noteTimers = {};
+const saveNote = t => { clearTimeout(noteTimers[t.dataset.month + t.dataset.note]); store.setMonthNote(t.dataset.month, t.dataset.note, t.value); };
+sched.addEventListener('input', e => {
+  const t = e.target; if (!t.dataset.note) return;
+  clearTimeout(noteTimers[t.dataset.month + t.dataset.note]);
+  const { month, note } = t.dataset, v = t.value;
+  noteTimers[month + note] = setTimeout(() => store.setMonthNote(month, note, v), 500);
+});
+sched.addEventListener('change', e => { if (e.target.dataset.note) saveNote(e.target); });
 
 setup.addEventListener('submit', async e => {
   e.preventDefault();
@@ -57,9 +67,17 @@ setup.addEventListener('click', e => {
   if (b.dataset.rmshift && confirm('Remove this shift? Days already saved keep their times.')) store.removeShift(b.dataset.rmshift);
 });
 setup.addEventListener('change', e => {
-  const wrap = e.target.closest('[data-shift]'); if (!wrap) return;
+  const t = e.target;
+  if (t.dataset.color) return store.setStaffColor(t.dataset.color, t.value);
+  if (t.name === 'closedDow') return store.setClosedDow(parseInt(t.value));
+  const leg = t.closest('[data-leg]');
+  if (leg) {
+    t.blur();
+    return store.setLegend(leg.dataset.leg, { label: leg.querySelector('[name=label]').value, color: leg.querySelector('[name=color]').value });
+  }
+  const wrap = t.closest('[data-shift]'); if (!wrap) return;
   const g = n => wrap.querySelector(`[name=${n}]`).value;
-  e.target.blur();
+  t.blur();
   store.updateShift(wrap.dataset.shift, { label: g('label'), start: g('start'), end: g('end'), min: g('min') });
 });
 

@@ -1,5 +1,6 @@
-import { toKey, addDays, startOfWeek, monthGrid, fmtRange, fmtHours, hours, esc, OFF, DOW, shiftColor } from '../utils.js';
+import { toKey, addDays, startOfWeek, monthGrid, monthKey, fmtRange, fmtShortRange, fmtHours, hours, esc, OFF, DOW, shiftColor, isClosed, staffColor } from '../utils.js';
 
+// Staff working on a day, grouped by shift (used by the week view and week print).
 export function groups(store, key) {
   const { staff, schedule } = store.state;
   const map = new Map();
@@ -8,9 +9,21 @@ export function groups(store, key) {
     if (!s) continue;
     const id = `${e.shiftId}|${e.start}|${e.end}`;
     if (!map.has(id)) map.set(id, { shiftId: e.shiftId, start: e.start, end: e.end, names: [] });
-    map.get(id).names.push(s.name);
+    map.get(id).names.push({ n: s.name, c: staffColor(store.state, s) });
   }
   return [...map.values()].sort((a, b) => (a.shiftId === OFF) - (b.shiftId === OFF) || a.start.localeCompare(b.start));
+}
+
+// One line per person, like "Bong (2-8)" (used by the month view and month print).
+export function dayLines(store, key) {
+  const st = store.state, rows = [];
+  for (const e of st.schedule[key] || []) {
+    const s = st.staff.find(x => x.id === e.staffId);
+    if (!s) continue;
+    const off = e.shiftId === OFF;
+    rows.push({ text: off ? `${s.name} (off)` : `${s.name} (${fmtShortRange(e.start, e.end)})`, name: s.name, color: staffColor(st, s), off, start: e.start || '' });
+  }
+  return rows.sort((a, b) => (a.off - b.off) || a.start.localeCompare(b.start) || a.name.localeCompare(b.name));
 }
 
 // Shifts below their minimum staff, only for days that already have a lineup.
@@ -21,23 +34,45 @@ export function missingShifts(state, key) {
 }
 
 function dayCell(store, d, ui) {
-  const key = toKey(d), g = groups(store, key), month = ui.mode === 'month';
+  const st = store.state, key = toKey(d), month = ui.mode === 'month';
   const out = month && d.getMonth() !== ui.cursor.getMonth();
   const dow = DOW[(d.getDay() + 6) % 7];
+  const meta = st.days[key] || {}, closed = isClosed(st, key);
+  const mk = st.legend.find(l => l.id === meta.mark);
+  const g = groups(store, key);
   const count = g.filter(x => x.shiftId !== OFF).reduce((n, x) => n + x.names.length, 0);
-  const miss = missingShifts(store.state, key);
-  const shifts = store.state.shifts;
-  const body = g.length
+  const miss = closed ? [] : missingShifts(st, key);
+  let body;
+  if (closed) body = '<span class="closedtxt">CLOSED</span>';
+  else if (month) body = dayLines(store, key).map(r => `<div class="ln${r.off ? ' off' : ''}" style="color:${r.color}">${esc(r.text)}</div>`).join('');
+  else body = g.length
     ? g.map(x => {
-      const c = shiftColor(shifts, x.shiftId);
-      return `<div class="grp"><span class="tag" style="background:${c.bg};color:${c.fg}">${x.shiftId === OFF ? 'Off' : fmtRange(x.start, x.end)}</span><span class="names">${x.names.map(n => `<span>${esc(n)}</span>`).join('')}</span></div>`;
-    }).join('') + (!month && miss.length ? `<span class="cov">Needs ${miss.map(esc).join(', ')}</span>` : '')
-    : (month ? '' : '<span class="empty">No lineup yet. Tap to add.</span>');
+      const c = shiftColor(st.shifts, x.shiftId);
+      return `<div class="grp"><span class="tag" style="background:${c.bg};color:${c.fg}">${x.shiftId === OFF ? 'Off' : fmtRange(x.start, x.end)}</span><span class="names">${x.names.map(n => `<span style="color:${n.c}">${esc(n.n)}</span>`).join('')}</span></div>`;
+    }).join('') + (miss.length ? `<span class="cov">Needs ${miss.map(esc).join(', ')}</span>` : '')
+    : '<span class="empty">No lineup yet. Tap to add.</span>';
+  const num = month ? d.getDate() : d.toLocaleDateString('en', { month: 'short', day: 'numeric' });
+  const dn = `<span class="dn${mk ? ' mk' : ''}"${mk ? ` style="background:${mk.color}" title="${esc(mk.label)}"` : ''}>${num}</span>`;
   const head = month
-    ? `<span class="dn">${d.getDate()}</span><span class="marks">${count ? `<span class="pill">${count}</span>` : ''}${miss.length ? '<span class="pill warn" title="Understaffed">!</span>' : ''}</span>`
-    : `<b>${dow}</b><span class="dn">${d.toLocaleDateString('en', { month: 'short', day: 'numeric' })}</span>`;
-  return `<button class="day${out ? ' out' : ''}${key === toKey(new Date()) ? ' today' : ''}" data-day="${key}" aria-label="Edit lineup for ${dow} ${d.toLocaleDateString('en', { month: 'long', day: 'numeric' })}">
+    ? `${dn}<span class="marks">${count && !closed ? `<span class="pill">${count}</span>` : ''}${miss.length ? '<span class="pill warn" title="Understaffed">!</span>' : ''}</span>`
+    : `<b>${dow}</b>${dn}`;
+  const cls = ['day', out && 'out', key === toKey(new Date()) && 'today', meta.crossed && 'x', closed && 'closed'].filter(Boolean).join(' ');
+  return `<button class="${cls}" data-day="${key}" aria-label="Edit ${dow} ${d.toLocaleDateString('en', { month: 'long', day: 'numeric' })}">
     <span class="dh">${head}</span><span class="db">${body}</span></button>`;
+}
+
+const legendHtml = st => {
+  const items = st.legend.filter(l => l.label);
+  return items.length ? `<div class="legend">${items.map(l => `<span><i style="background:${l.color}"></i>${esc(l.label)}</span>`).join('')}</div>` : '';
+};
+
+function side(store, ui) {
+  const mk = monthKey(ui.cursor), n = store.state.monthNotes[mk] || {};
+  return `<aside class="side">
+    <div class="sh">TO DO LIST:</div><textarea data-month="${mk}" data-note="todo" rows="6" aria-label="To do list" placeholder="Things to do this month">${esc(n.todo || '')}</textarea>
+    <div class="sh">NOTES:</div><textarea data-month="${mk}" data-note="notes" rows="8" aria-label="Notes" placeholder="Notes for this month">${esc(n.notes || '')}</textarea>
+    ${legendHtml(store.state) ? `<div class="sh">LEGEND:</div>${legendHtml(store.state)}` : ''}
+  </aside>`;
 }
 
 function summary(store, start) {
@@ -58,11 +93,11 @@ export function renderCalendar(root, store, ui) {
   if (mode === 'week') {
     const s = startOfWeek(cursor), e = addDays(s, 6);
     title = `${s.toLocaleDateString('en', { month: 'short', day: 'numeric' })} to ${e.toLocaleDateString('en', { month: 'short', day: 'numeric', year: 'numeric' })}`;
-    cells = `<div class="week">${Array.from({ length: 7 }, (_, i) => dayCell(store, addDays(s, i), ui)).join('')}</div>`;
+    cells = `${legendHtml(store.state)}<div class="week">${Array.from({ length: 7 }, (_, i) => dayCell(store, addDays(s, i), ui)).join('')}</div>`;
     extra = summary(store, s);
   } else {
     title = cursor.toLocaleDateString('en', { month: 'long', year: 'numeric' });
-    cells = `<div class="month">${DOW.map(d => `<div class="dow">${d}</div>`).join('')}${monthGrid(cursor).map(d => dayCell(store, d, ui)).join('')}</div>`;
+    cells = `<div class="monthwrap"><div class="month">${DOW.map(d => `<div class="dow">${d}</div>`).join('')}${monthGrid(cursor).map(d => dayCell(store, d, ui)).join('')}</div>${side(store, ui)}</div>`;
   }
   root.innerHTML = `<div class="bar">
     <div class="nav">
@@ -73,8 +108,8 @@ export function renderCalendar(root, store, ui) {
     <button class="btn alt" data-act="today">Today</button>
     <div class="seg"><button data-act="mode" data-v="week" class="${mode === 'week' ? 'on' : ''}">Week</button><button data-act="mode" data-v="month" class="${mode === 'month' ? 'on' : ''}">Month</button></div>
     <span class="grow"></span>
-    ${mode === 'week' ? `<button class="btn alt" data-act="copyweek">Copy last week</button>
+    ${mode === 'week' ? '<button class="btn alt" data-act="copyweek">Copy last week</button>' : ''}
     <button class="btn alt" data-act="png">Save PNG</button>
-    <button class="btn" data-act="print">Print</button>` : ''}
-  </div>${mode === 'week' ? '<p class="hint tip">Tap a day to choose who is working.</p>' : ''}${cells}${extra}`;
+    <button class="btn" data-act="print">Print</button>
+  </div>${mode === 'week' ? '<p class="hint tip">Tap a day to choose who is working, close it, cross it out, or add a color mark.</p>' : ''}${cells}${extra}`;
 }

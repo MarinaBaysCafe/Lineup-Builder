@@ -1,9 +1,11 @@
-import { esc } from '../utils.js';
+import { esc, staffColor } from '../utils.js';
+
+const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 
 export function renderSetup(root, store) {
   const a = document.activeElement;
-  if (root.contains(a) && a.closest('[data-shift]')) return; // don't rebuild while typing in a shift row
-  const { staff, shifts } = store.state;
+  if (root.contains(a) && a.closest('[data-shift],[data-leg]')) return; // don't rebuild while typing in a row
+  const st = store.state, { staff, shifts, legend } = st;
   root.innerHTML = `
   <div class="card"><h2>Shift hours</h2>
     <p class="hint">These are the usual shifts. Pick one when you build a day. You can add more, like a mid shift or weekend hours.</p>
@@ -24,8 +26,14 @@ export function renderSetup(root, store) {
       <button class="btn">Add shift</button></form>
     <p class="hint">Changing hours only affects new lineups. Days you already saved keep their times. Days below the minimum staff are flagged on the calendar.</p>
   </div>
+  <div class="card"><h2>Calendar marks</h2>
+    <p class="hint">Color marks show behind the date number. Name what each color means, then pick it when you edit a day.</p>
+    <div class="legs">${legend.map(l => `<div class="leg" data-leg="${l.id}"><input type="color" name="color" value="${l.color}" aria-label="Color"><input name="label" value="${esc(l.label)}" placeholder="What this color means" maxlength="24"></div>`).join('')}</div>
+    <label class="f closedrow">Regular closed day<select name="closedDow"><option value="-1">No regular closed day</option>${DAYS.map((d, i) => `<option value="${i}" ${st.closedDow === i ? 'selected' : ''}>${d}</option>`).join('')}</select></label>
+    <p class="hint">That weekday shows CLOSED on the calendar. You can still open a single day when you edit it.</p>
+  </div>
   <div class="card"><h2>Staff</h2>
     <form class="add" data-form="staff"><input name="name" placeholder="Name" required maxlength="40" autocomplete="off"><input name="role" placeholder="Role (optional)" maxlength="30" autocomplete="off"><button class="btn">Add staff</button></form>
-    ${staff.length ? `<ul class="list">${staff.map(s => `<li><span>${esc(s.name)} <span class="role">${esc(s.role || '')}</span></span><button class="btn danger" data-rm="${s.id}">Remove</button></li>`).join('')}</ul>` : '<p class="hint">No staff yet. Add the people you schedule.</p>'}
+    ${staff.length ? `<ul class="list">${staff.map(s => `<li><span class="who"><input type="color" data-color="${s.id}" value="${staffColor(st, s)}" aria-label="Color for ${esc(s.name)}"><span>${esc(s.name)} <span class="role">${esc(s.role || '')}</span></span></span><button class="btn danger" data-rm="${s.id}">Remove</button></li>`).join('')}</ul><p class="hint">The color is how each person's name shows on the calendar and print.</p>` : '<p class="hint">No staff yet. Add the people you schedule.</p>'}
   </div>`;
 }

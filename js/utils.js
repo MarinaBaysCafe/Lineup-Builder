@@ -1,3 +1,4 @@
+import { STAFF_COLORS } from './config.js';
 export const toKey = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 export const addDays = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
 export const startOfWeek = d => { const x = new Date(d.getFullYear(), d.getMonth(), d.getDate()); return addDays(x, -((x.getDay() + 6) % 7)); }; // Monday start
@@ -32,4 +33,19 @@ export function shiftColor(shifts, id) {
   if (id === OFF) return { bg: '#e4e0d8', fg: '#555555' };
   const i = shifts.findIndex(s => s.id === id);
   return i < 0 ? { bg: '#2a1810', fg: '#f4f0e8' } : PALETTE[i % PALETTE.length];
+}
+
+export const fmtShort = t => { const [h, m] = t.split(':').map(Number); return `${h % 12 || 12}${m ? ':' + String(m).padStart(2, '0') : ''}`; };
+export const fmtShortRange = (a, b) => `${fmtShort(a)}-${fmtShort(b)}`;
+export const monthKey = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+export const dowIndex = d => (d.getDay() + 6) % 7; // Monday = 0
+// A day is closed if marked closed, or if it falls on the regular closed weekday (unless marked open).
+export function isClosed(state, key) {
+  const m = state.days?.[key];
+  if (typeof m?.closed === 'boolean') return m.closed;
+  const dc = state.closedDow ?? -1;
+  return dc >= 0 && dowIndex(new Date(key + 'T00:00')) === dc;
+}
+export function staffColor(state, s) {
+  return s.color || STAFF_COLORS[Math.max(state.staff.indexOf(s), 0) % STAFF_COLORS.length];
 }
