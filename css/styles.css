@@ -170,3 +170,13 @@ body.authed:not(.ready) main,body.authed:not(.ready) .tabs{display:none}
 .login .linkbtn{padding:0}
 #saved .list{margin-bottom:14px}
 .ln{white-space:normal;overflow-wrap:break-word}
+
+/* Multiple shifts per person */
+.rows{align-content:start}
+.person{display:grid;gap:8px;border:2px solid var(--tan-soft);border-radius:12px;padding:8px 10px}
+.person.on{border-color:var(--teal);background:#f3f8f9}
+.phead{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.phead .btn{margin-left:auto;padding:4px 12px}
+.line{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.line select,.line input,.who input:not([type=color]){flex:1 1 105px;min-width:0;border:2px solid var(--espresso);border-radius:8px;padding:5px 8px;background:#fff}
+.who{flex:1;min-width:0;flex-wrap:wrap}

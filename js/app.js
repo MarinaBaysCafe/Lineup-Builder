@@ -100,6 +100,8 @@ setup.addEventListener('change', e => {
   const t = e.target;
   if (t.dataset.color) return store.setStaffColor(t.dataset.color, t.value);
   if (t.name === 'closedDow') return store.setClosedDow(parseInt(t.value));
+  const person = t.closest('[data-staff]');
+  if (person) return store.updateStaff(person.dataset.staff, { name: person.querySelector('[name=name]').value, role: person.querySelector('[name=role]').value });
   const leg = t.closest('[data-leg]');
   if (leg) {
     t.blur();
@@ -114,7 +116,7 @@ setup.addEventListener('change', e => {
 document.querySelector('.tabs').addEventListener('click', e => {
   const t = e.target.dataset.tab; if (!t) return;
   document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b === e.target));
-  sched.hidden = t !== 'schedule'; setup.hidden = t !== 'setup'; renderClipbar(ui, sched);
+  sched.hidden = t !== 'schedule'; setup.hidden = t !== 'setup'; render();
 });
 for (const d of [dlg, $('saved')]) d.addEventListener('click', e => { if (e.target === d) d.close(); });
 

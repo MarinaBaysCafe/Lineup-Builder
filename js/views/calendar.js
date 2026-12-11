@@ -1,4 +1,4 @@
-import { toKey, addDays, startOfWeek, monthGrid, monthKey, fmtRange, fmtShortRange, fmtHours, hours, esc, OFF, DOW, shiftColor, isClosed, staffColor } from '../utils.js';
+import { toKey, addDays, startOfWeek, monthGrid, monthKey, fmtRange, fmtShortRange, fmtHours, hours, esc, OFF, DOW, shiftColor, isClosed, staffColor, entryRole } from '../utils.js';
 
 // Staff working on a day, grouped by shift (used by the week view and week print).
 export function groups(store, key) {
@@ -9,7 +9,7 @@ export function groups(store, key) {
     if (!s) continue;
     const id = `${e.shiftId}|${e.start}|${e.end}`;
     if (!map.has(id)) map.set(id, { shiftId: e.shiftId, start: e.start, end: e.end, names: [] });
-    map.get(id).names.push({ n: s.name, r: s.role || '', c: staffColor(store.state, s) });
+    map.get(id).names.push({ n: s.name, r: entryRole(e, s), c: staffColor(store.state, s) });
   }
   return [...map.values()].sort((a, b) => (a.shiftId === OFF) - (b.shiftId === OFF) || a.start.localeCompare(b.start));
 }
@@ -23,7 +23,8 @@ export function dayLines(store, key) {
     const off = e.shiftId === OFF;
     const time = off ? 'off' : fmtShortRange(e.start, e.end);
     const line = role => `${s.name}${role ? `, ${role}` : ''} (${time})`;
-    rows.push({ text: line(s.role), line, role: s.role || '', name: s.name, color: staffColor(st, s), off, start: e.start || '' });
+    const role = entryRole(e, s);
+    rows.push({ text: line(role), line, role, name: s.name, color: staffColor(st, s), off, start: e.start || '' });
   }
   return rows.sort((a, b) => (a.off - b.off) || a.start.localeCompare(b.start) || a.name.localeCompare(b.name));
 }
@@ -32,7 +33,7 @@ export function dayLines(store, key) {
 export function missingShifts(state, key) {
   const work = (state.schedule[key] || []).filter(e => e.shiftId !== OFF);
   if (!work.length) return [];
-  return state.shifts.filter(sh => work.filter(e => e.shiftId === sh.id).length < (sh.min ?? 1)).map(sh => sh.label);
+  return state.shifts.filter(sh => new Set(work.filter(e => e.shiftId === sh.id).map(e => e.staffId)).size < (sh.min ?? 1)).map(sh => sh.label);
 }
 
 function dayCell(store, d, ui) {
@@ -42,7 +43,7 @@ function dayCell(store, d, ui) {
   const meta = st.days[key] || {}, closed = isClosed(st, key);
   const mk = st.legend.find(l => l.id === meta.mark);
   const g = groups(store, key);
-  const count = g.filter(x => x.shiftId !== OFF).reduce((n, x) => n + x.names.length, 0);
+  const count = new Set((st.schedule[key] || []).filter(e => e.shiftId !== OFF && st.staff.some(s => s.id === e.staffId)).map(e => e.staffId)).size;
   const miss = closed ? [] : missingShifts(st, key);
   let body;
   if (closed) body = '<span class="closedtxt">CLOSED</span>';
@@ -83,11 +84,11 @@ function summary(store, start) {
   const t = new Map();
   for (let i = 0; i < 7; i++) for (const e of (isClosed(store.state, toKey(addDays(start, i))) ? [] : store.state.schedule[toKey(addDays(start, i))] || [])) {
     if (e.shiftId === OFF) continue;
-    const r = t.get(e.staffId) || { d: 0, h: 0 };
-    r.d++; r.h += hours(e.start, e.end); t.set(e.staffId, r);
+    const r = t.get(e.staffId) || { d: new Set(), h: 0 };
+    r.d.add(i); r.h += hours(e.start, e.end); t.set(e.staffId, r);
   }
   const rows = store.state.staff.filter(s => t.has(s.id)).map(s =>
-    `<tr><td>${esc(s.name)} <span class="role">${esc(s.role || '')}</span></td><td>${t.get(s.id).d}</td><td>${fmtHours(t.get(s.id).h)}</td></tr>`).join('');
+    `<tr><td>${esc(s.name)} <span class="role">${esc(s.role || '')}</span></td><td>${t.get(s.id).d.size}</td><td>${fmtHours(t.get(s.id).h)}</td></tr>`).join('');
   return rows ? `<div class="card sum"><h2>Hours this week</h2><table><tr><th>Staff</th><th>Days</th><th>Scheduled</th></tr>${rows}</table></div>` : '';
 }
 

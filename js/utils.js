@@ -50,3 +50,9 @@ export function staffColor(state, s) {
   return s.color || STAFF_COLORS[Math.max(state.staff.indexOf(s), 0) % STAFF_COLORS.length];
 }
 export const dayLabel = key => new Date(key + 'T00:00').toLocaleDateString('en', { weekday: 'short', month: 'short', day: 'numeric' });
+export const rolesOf = s => (s.role || '').split(',').map(r => r.trim()).filter(Boolean);
+// Entries saved before per-shift roles fall back to the person's first role.
+export const entryRole = (e, s) => e.shiftId === OFF ? '' : e.role ?? rolesOf(s)[0] ?? '';
+const span = e => { const [h, m] = e.start.split(':').map(Number); return [h * 60 + m, h * 60 + m + Math.round(hours(e.start, e.end) * 60)]; };
+export const overlaps = (a, b) => { const [s1, e1] = span(a), [s2, e2] = span(b); return s1 < e2 && s2 < e1; };
+export const sameLength = (e, start) => { const x = (span({ start, end: start })[0] + span(e)[1] - span(e)[0]) % 1440; return [Math.floor(x / 60), x % 60].map(n => String(n).padStart(2, '0')).join(':'); };

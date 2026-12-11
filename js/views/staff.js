@@ -4,7 +4,7 @@ const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'
 
 export function renderSetup(root, store) {
   const a = document.activeElement;
-  if (root.contains(a) && a.closest('[data-shift],[data-leg]')) return; // don't rebuild while typing in a row
+  if (root.contains(a) && a.matches('input,select') && a.closest('[data-shift],[data-leg],[data-staff]')) return; // don't rebuild while typing in a row
   const st = store.state, { staff, shifts, legend } = st;
   root.innerHTML = `
   <div class="card"><h2>Shift hours</h2>
@@ -33,7 +33,7 @@ export function renderSetup(root, store) {
     <p class="hint">That weekday shows CLOSED on the calendar. You can still open a single day when you edit it.</p>
   </div>
   <div class="card"><h2>Staff</h2>
-    <form class="add" data-form="staff"><input name="name" placeholder="Name" required maxlength="40" autocomplete="off"><input name="role" placeholder="Role (optional)" maxlength="30" autocomplete="off"><button class="btn">Add staff</button></form>
-    ${staff.length ? `<ul class="list">${staff.map(s => `<li><span class="who"><input type="color" data-color="${s.id}" value="${staffColor(st, s)}" aria-label="Color for ${esc(s.name)}"><span>${esc(s.name)} <span class="role">${esc(s.role || '')}</span></span></span><button class="btn danger" data-rm="${s.id}">Remove</button></li>`).join('')}</ul><p class="hint">The color is how each person's name shows on the calendar and print.</p>` : '<p class="hint">No staff yet. Add the people you schedule.</p>'}
+    <form class="add" data-form="staff"><input name="name" placeholder="Name" required maxlength="40" autocomplete="off"><input name="role" placeholder="Roles, like Barista, Cashier" maxlength="80" autocomplete="off"><button class="btn">Add staff</button></form>
+    ${staff.length ? `<ul class="list">${staff.map(s => `<li data-staff="${s.id}"><span class="who"><input type="color" data-color="${s.id}" value="${staffColor(st, s)}" aria-label="Color for ${esc(s.name)}"><input name="name" value="${esc(s.name)}" maxlength="40" aria-label="Name"><input name="role" value="${esc(s.role || '')}" maxlength="80" placeholder="Roles, like Barista, Cashier" aria-label="Roles"></span><button class="btn danger" data-rm="${s.id}">Remove</button></li>`).join('')}</ul><p class="hint">The color is how each person's name shows on the calendar and print.</p>` : '<p class="hint">No staff yet. Add the people you schedule.</p>'}
   </div>`;
 }

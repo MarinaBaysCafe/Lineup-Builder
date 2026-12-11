@@ -35,6 +35,14 @@ export class Store {
     this.state.staff.push({ id: uid(), name, role: role.trim(), color });
     return this.commit();
   }
+  // Silent, so moving between fields is not interrupted by a redraw.
+  updateStaff(id, { name, role }) {
+    const s = this.state.staff.find(x => x.id === id);
+    if (!s) return;
+    if (name.trim()) s.name = name.trim();
+    s.role = role.trim();
+    this.commit(true);
+  }
   setStaffColor(id, color) {
     const s = this.state.staff.find(x => x.id === id);
     if (s) s.color = color;
