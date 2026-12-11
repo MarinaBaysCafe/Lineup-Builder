@@ -9,7 +9,7 @@ export function groups(store, key) {
     if (!s) continue;
     const id = `${e.shiftId}|${e.start}|${e.end}`;
     if (!map.has(id)) map.set(id, { shiftId: e.shiftId, start: e.start, end: e.end, names: [] });
-    map.get(id).names.push({ n: s.name, c: staffColor(store.state, s) });
+    map.get(id).names.push({ n: s.name, r: s.role || '', c: staffColor(store.state, s) });
   }
   return [...map.values()].sort((a, b) => (a.shiftId === OFF) - (b.shiftId === OFF) || a.start.localeCompare(b.start));
 }
@@ -21,7 +21,9 @@ export function dayLines(store, key) {
     const s = st.staff.find(x => x.id === e.staffId);
     if (!s) continue;
     const off = e.shiftId === OFF;
-    rows.push({ text: off ? `${s.name} (off)` : `${s.name} (${fmtShortRange(e.start, e.end)})`, name: s.name, color: staffColor(st, s), off, start: e.start || '' });
+    const time = off ? 'off' : fmtShortRange(e.start, e.end);
+    const line = role => `${s.name}${role ? `, ${role}` : ''} (${time})`;
+    rows.push({ text: line(s.role), line, role: s.role || '', name: s.name, color: staffColor(st, s), off, start: e.start || '' });
   }
   return rows.sort((a, b) => (a.off - b.off) || a.start.localeCompare(b.start) || a.name.localeCompare(b.name));
 }
@@ -48,7 +50,7 @@ function dayCell(store, d, ui) {
   else body = g.length
     ? g.map(x => {
       const c = shiftColor(st.shifts, x.shiftId);
-      return `<div class="grp"><span class="tag" style="background:${c.bg};color:${c.fg}">${x.shiftId === OFF ? 'Off' : fmtRange(x.start, x.end)}</span><span class="names">${x.names.map(n => `<span style="color:${n.c}">${esc(n.n)}</span>`).join('')}</span></div>`;
+      return `<div class="grp"><span class="tag" style="background:${c.bg};color:${c.fg}">${x.shiftId === OFF ? 'Off' : fmtRange(x.start, x.end)}</span><span class="names">${x.names.map(n => `<span style="color:${n.c}">${esc(n.n)}${n.r ? ` <span class="role">${esc(n.r)}</span>` : ''}</span>`).join('')}</span></div>`;
     }).join('') + (miss.length ? `<span class="cov">Needs ${miss.map(esc).join(', ')}</span>` : '')
     : '<span class="empty">No lineup yet. Tap to add.</span>';
   const num = month ? d.getDate() : d.toLocaleDateString('en', { month: 'short', day: 'numeric' });

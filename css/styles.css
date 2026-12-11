@@ -169,3 +169,4 @@ main{padding-bottom:110px}
 body.authed:not(.ready) main,body.authed:not(.ready) .tabs{display:none}
 .login .linkbtn{padding:0}
 #saved .list{margin-bottom:14px}
+.ln{white-space:normal;overflow-wrap:break-word}

@@ -110,8 +110,19 @@ async function weekCanvas(store, monday) {
       ctx.textBaseline = 'alphabetic';
       y += ph + f * 0.3;
       for (const n of grp.names) {
+        // Shrink name and role together so both fit on one line.
+        ctx.font = `${f}px ${SANS}`;
+        let width = ctx.measureText(n.n).width;
+        if (n.r) { ctx.font = `${f * 0.65}px ${SANS}`; width += ctx.measureText(n.r).width + f * 0.25; }
+        const k = Math.max(0.6, Math.min(1, maxW / width));
         ctx.fillStyle = off ? '#8a847b' : n.c;
-        ctx.fillText(fit(ctx, n.n, f, '', maxW), x + PAD, y + f * 0.95);
+        const name = fit(ctx, n.n, f * k, '', maxW);
+        ctx.fillText(name, x + PAD, y + f * 0.95);
+        const used = ctx.measureText(name).width + f * 0.25 * k;
+        if (n.r && maxW - used > f) {
+          ctx.fillStyle = '#8a847b';
+          ctx.fillText(fit(ctx, n.r, f * 0.65 * k, '', maxW - used), x + PAD + used, y + f * 0.95);
+        }
         y += f * 1.3;
       }
       y += f * 0.8;
@@ -187,8 +198,12 @@ async function monthCanvas(store, cursor) {
     if (isClosed(st, key)) closedText(ctx, x + cw / 2, y + ch / 2 + 20, Math.min(64, cw / 4.4));
     let ly = y + NUM;
     for (const r of lines[i]) {
+      // If the line is too long, abbreviate the role so the shift time stays visible.
+      ctx.font = `${f * 0.6}px ${SANS}`;
+      let role = r.role, text = r.text;
+      while (role && ctx.measureText(text).width > cw - 24) { role = role.slice(0, -1).trimEnd(); text = r.line(role && role + '.'); }
       ctx.fillStyle = r.off ? '#8a847b' : r.color;
-      ctx.fillText(fit(ctx, r.text, f, '', cw - 24), x + 12, ly + f * 0.9);
+      ctx.fillText(fit(ctx, text, f, '', cw - 24), x + 12, ly + f * 0.9);
       ly += f * 1.2;
     }
     if (meta.crossed) cross(ctx, x, y, cw, ch);
