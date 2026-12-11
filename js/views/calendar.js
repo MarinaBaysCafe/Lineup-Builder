@@ -57,8 +57,10 @@ function dayCell(store, d, ui) {
     ? `${dn}<span class="marks">${count && !closed ? `<span class="pill">${count}</span>` : ''}${miss.length ? '<span class="pill warn" title="Understaffed">!</span>' : ''}</span>`
     : `<b>${dow}</b>${dn}`;
   const cls = ['day', out && 'out', key === toKey(new Date()) && 'today', meta.crossed && 'x', closed && 'closed'].filter(Boolean).join(' ');
-  return `<button class="${cls}" data-day="${key}" aria-label="Edit ${dow} ${d.toLocaleDateString('en', { month: 'long', day: 'numeric' })}">
+  const cell = `<button class="${cls}" data-day="${key}" aria-label="Edit ${dow} ${d.toLocaleDateString('en', { month: 'long', day: 'numeric' })}">
     <span class="dh">${head}</span><span class="db">${body}</span></button>`;
+  if (month) return cell;
+  return `<div class="cell">${cell}${count && !closed ? `<button class="copyday" data-act="copyday" data-k="${key}">Copy day</button>` : ''}</div>`;
 }
 
 const legendHtml = st => {
@@ -77,7 +79,7 @@ function side(store, ui) {
 
 function summary(store, start) {
   const t = new Map();
-  for (let i = 0; i < 7; i++) for (const e of store.state.schedule[toKey(addDays(start, i))] || []) {
+  for (let i = 0; i < 7; i++) for (const e of (isClosed(store.state, toKey(addDays(start, i))) ? [] : store.state.schedule[toKey(addDays(start, i))] || [])) {
     if (e.shiftId === OFF) continue;
     const r = t.get(e.staffId) || { d: 0, h: 0 };
     r.d++; r.h += hours(e.start, e.end); t.set(e.staffId, r);
@@ -108,8 +110,8 @@ export function renderCalendar(root, store, ui) {
     <button class="btn alt" data-act="today">Today</button>
     <div class="seg"><button data-act="mode" data-v="week" class="${mode === 'week' ? 'on' : ''}">Week</button><button data-act="mode" data-v="month" class="${mode === 'month' ? 'on' : ''}">Month</button></div>
     <span class="grow"></span>
-    ${mode === 'week' ? '<button class="btn alt" data-act="copyweek">Copy last week</button>' : ''}
+    ${mode === 'week' ? '<button class="btn alt" data-act="copyweek">Copy week</button><button class="btn alt" data-act="repeat">Repeat last week</button><button class="btn alt" data-act="saved">Saved weeks</button>' : ''}
     <button class="btn alt" data-act="png">Save PNG</button>
     <button class="btn" data-act="print">Print</button>
-  </div>${mode === 'week' ? '<p class="hint tip">Tap a day to choose who is working, close it, cross it out, or add a color mark.</p>' : ''}${cells}${extra}`;
+  </div>${mode === 'week' ? '<p class="hint tip">Tap a day to edit it. Use Copy day or Copy week to reuse a lineup.</p>' : ''}${cells}${extra}`;
 }

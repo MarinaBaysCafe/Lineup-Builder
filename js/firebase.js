@@ -16,7 +16,7 @@ export function firebase() {
       import(base + 'firebase-app.js'), import(base + 'firebase-firestore.js'), import(base + 'firebase-auth.js'),
     ]);
     const app = initializeApp(CFG);
-    return { fs, au, db: fs.getFirestore(app), auth: au.getAuth(app) };
+    return { fs, au, db: fs.initializeFirestore(app, { localCache: fs.persistentLocalCache({ tabManager: fs.persistentMultipleTabManager() }) }), auth: au.getAuth(app) };
   })();
   return ready;
 }

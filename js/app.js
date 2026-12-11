@@ -1,21 +1,44 @@
 import { Store } from './store.js';
-import { firestoreAdapter as adapter } from './adapters/firestoreAdapter.js';
-import { watchAuth, signIn, signOut } from './auth.js';
-import { STORAGE_KEY } from './config.js';
+import { connectCloud } from './adapters/firestoreAdapter.js';
+import { watchAuth, signIn, signUp, signInGoogle, resetPassword, signOut } from './auth.js';
+import { toast, renderClipbar } from './views/dock.js';
+import { openSaved } from './views/saved.js';
 import { renderCalendar } from './views/calendar.js';
 import { renderSetup } from './views/staff.js';
 import { openLineup } from './views/lineup.js';
-import { addDays, startOfWeek } from './utils.js';
+import { addDays, startOfWeek, toKey } from './utils.js';
 import { savePng, printSheet } from './print.js';
 
-const store = new Store(adapter);
+const store = new Store(connectCloud);
 const ui = { mode: 'week', cursor: new Date() };
 const $ = id => document.getElementById(id);
 const sched = $('schedule'), setup = $('setup'), dlg = $('lineup');
 
-const render = () => { renderCalendar(sched, store, ui); renderSetup(setup, store); };
+const render = () => {
+  const a = document.activeElement;
+  const typing = a?.dataset?.note && { ...a.dataset, value: a.value, at: a.selectionStart };
+  renderCalendar(sched, store, ui); renderSetup(setup, store); renderClipbar(ui, sched);
+  if (!typing) return;
+  const el = sched.querySelector(`[data-month="${typing.month}"][data-note="${typing.note}"]`);
+  if (el) { el.value = typing.value; el.focus(); el.setSelectionRange(typing.at, typing.at); }
+};
 store.subscribe(render);
-store.onStatus = s => { $('status').textContent = s === 'saved' ? 'Saved' : 'Not saved. Check your connection.'; };
+
+const report = (result, ok, fail) => result ? toast(ok, result.undo) : toast(fail);
+const monday = () => startOfWeek(ui.cursor);
+function copyDay(key) {
+  const entries = store.state.schedule[key];
+  if (!entries?.length) return toast('Add someone to this day before copying.');
+  ui.clip = { type: 'day', from: key, entries: structuredClone(entries) };
+  render();
+}
+function stopCopy() { ui.clip = null; render(); }
+$('clipbar').addEventListener('click', e => {
+  const x = e.target.dataset.x;
+  if (x === 'done') stopCopy();
+  if (x === 'paste') report(store.pasteWeek(ui.clip.week, monday()), 'Week pasted', 'Nothing to paste. Days are closed or staff were removed.');
+});
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && ui.clip && !document.querySelector('dialog[open]')) stopCopy(); });
 
 function move(dir) {
   ui.cursor = ui.mode === 'week' ? addDays(ui.cursor, 7 * dir) : new Date(ui.cursor.getFullYear(), ui.cursor.getMonth() + dir, 1);
@@ -24,7 +47,11 @@ function move(dir) {
 
 sched.addEventListener('click', e => {
   const day = e.target.closest('[data-day]');
-  if (day) return openLineup(store, day.dataset.day, dlg);
+  if (day) {
+    const key = day.dataset.day;
+    if (ui.clip?.type === 'day') return report(store.paste({ [key]: ui.clip.entries }), 'Lineup pasted', 'Not pasted. The day is closed or those staff were removed.');
+    return openLineup(store, key, dlg, { onCopy: copyDay, onClear: undo => toast('Day cleared', undo) });
+  }
   const b = e.target.closest('[data-act]'); if (!b) return;
   const a = b.dataset.act;
   if (a === 'mode') ui.mode = b.dataset.v;
@@ -33,11 +60,14 @@ sched.addEventListener('click', e => {
   else if (a === 'next') return move(1);
   else if (a === 'print') return printSheet(store, ui);
   else if (a === 'png') return savePng(store, ui);
+  else if (a === 'copyday') return copyDay(b.dataset.k);
   else if (a === 'copyweek') {
-    const to = startOfWeek(ui.cursor), from = addDays(to, -7);
-    if (store.hasWeek(to) && !confirm('This week already has lineups. Replace them with last week?')) return;
-    return store.copyWeek(from, to);
+    const week = store.getWeek(monday());
+    if (!Object.keys(week).length) return toast('This week has no lineup to copy.');
+    ui.clip = { type: 'week', from: toKey(monday()), week };
   }
+  else if (a === 'repeat') return report(store.pasteWeek(store.getWeek(addDays(monday(), -7)), monday()), 'Last week copied here', 'Last week has no lineup to copy.');
+  else if (a === 'saved') return openSaved(store, monday(), $('saved'), report);
   render();
 });
 
@@ -84,9 +114,9 @@ setup.addEventListener('change', e => {
 document.querySelector('.tabs').addEventListener('click', e => {
   const t = e.target.dataset.tab; if (!t) return;
   document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b === e.target));
-  sched.hidden = t !== 'schedule'; setup.hidden = t !== 'setup';
+  sched.hidden = t !== 'schedule'; setup.hidden = t !== 'setup'; renderClipbar(ui, sched);
 });
-dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close(); });
+for (const d of [dlg, $('saved')]) d.addEventListener('click', e => { if (e.target === d) d.close(); });
 
 // Auth gate
 const MSG = {
@@ -94,22 +124,60 @@ const MSG = {
   'auth/invalid-email': 'Enter a valid email address.',
   'auth/too-many-requests': 'Too many attempts. Wait a few minutes and try again.',
   'auth/network-request-failed': 'No connection. Check your internet and try again.',
+  'auth/email-already-in-use': 'That email already has an account. Sign in instead.',
+  'auth/weak-password': 'Use at least 6 characters.',
+  'auth/popup-blocked': 'Allow pop-ups for this site, then try again.',
+  'auth/operation-not-allowed': 'This sign-in method is not enabled in Firebase.',
+  'auth/unauthorized-domain': 'Add this domain to Firebase authorized domains.',
+  'auth/popup-closed-by-user': '',
 };
-let started = false;
+const STATUS = { saved: 'Saved', saving: 'Saving...', offline: 'Offline. Will sync later.', error: 'Not saved. Check your connection.' };
+let current = null, leaving = false, creating = false;
+
 watchAuth(user => {
+  if (leaving) return;
+  if (current && user?.uid !== current) return location.reload(); // changed in another tab
   document.body.classList.toggle('authed', !!user);
   $('login').hidden = !!user;
-  if (user && !started) { started = true; store.init(); }
-});
-$('loginForm').addEventListener('submit', async e => {
+  $('boot').hidden = !user;
+  if (!user || current) return;
+  current = user.uid;
+  $('who').textContent = user.email;
+  store.connect(user.uid, {
+    onReady: () => { document.body.classList.add('ready'); $('boot').hidden = true; },
+    onStatus: s => {
+      if (s === 'denied') { $('boot').hidden = false; $('boot').textContent = 'Could not load your data. Check that the Firestore rules are published, then refresh.'; }
+      $('status').textContent = STATUS[s] || '';
+    },
+  });
+}).catch(() => { $('boot').textContent = 'Could not load. Check your internet and refresh.'; });
+
+const attempt = async fn => {
+  $('loginErr').textContent = '';
+  try { await fn(); } catch (err) { $('loginErr').textContent = MSG[err.code] ?? 'Something went wrong. Try again.'; }
+};
+$('loginForm').addEventListener('submit', e => {
   e.preventDefault();
   const f = e.target.elements;
-  $('loginErr').textContent = '';
-  try { await signIn(f.email.value.trim(), f.password.value); f.password.value = ''; }
-  catch (err) { $('loginErr').textContent = MSG[err.code] || 'Could not sign in. Try again.'; }
+  attempt(async () => { await (creating ? signUp : signIn)(f.email.value.trim(), f.password.value); f.password.value = ''; });
 });
+$('google').addEventListener('click', () => attempt(signInGoogle));
+$('toggle').addEventListener('click', () => {
+  creating = !creating;
+  $('submit').textContent = creating ? 'Create account' : 'Sign in';
+  $('toggle').textContent = creating ? 'Have an account? Sign in' : 'New here? Create an account';
+  $('loginForm').elements.password.autocomplete = creating ? 'new-password' : 'current-password';
+  $('forgot').hidden = creating;
+  $('loginErr').textContent = '';
+});
+$('forgot').addEventListener('click', () => attempt(async () => {
+  const email = $('loginForm').elements.email.value.trim();
+  if (!email) { $('loginErr').textContent = 'Type your email first.'; return; }
+  await resetPassword(email);
+  $('loginErr').textContent = 'If that account exists, a reset link was sent.';
+}));
 $('signout').addEventListener('click', async () => {
-  await signOut();
-  localStorage.removeItem(STORAGE_KEY);
-  location.reload();
+  leaving = true;
+  const done = await signOut(() => confirm('Some changes have not synced yet. Sign out and lose them?'), () => store.disconnect());
+  if (done) location.reload(); else leaving = false;
 });

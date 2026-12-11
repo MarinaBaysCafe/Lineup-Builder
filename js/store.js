@@ -1,36 +1,32 @@
-import { DEFAULT_SHIFTS, DEFAULT_LEGEND, STAFF_COLORS } from './config.js';
-import { uid, toKey, addDays } from './utils.js';
-
-const blank = () => ({
-  staff: [], shifts: structuredClone(DEFAULT_SHIFTS), schedule: {},
-  days: {},            // { "YYYY-MM-DD": { closed?, crossed?, mark? } }
-  legend: structuredClone(DEFAULT_LEGEND),
-  closedDow: -1,       // regular closed weekday, Monday = 0, none = -1
-  monthNotes: {},      // { "YYYY-MM": { todo, notes } }
-});
+import { STAFF_COLORS } from './config.js';
+import { normalize, stable } from './model.js';
+import { uid, toKey, addDays, isClosed, OFF } from './utils.js';
 
 // Single source of truth. Views read state, call actions, and re-render on change.
 export class Store {
-  constructor(adapter) {
-    this.adapter = adapter;
-    this.state = blank();
+  constructor(connector) {
+    this.connector = connector;
+    this.state = normalize();
     this.subs = new Set();
-    this.onStatus = () => {};
+    this.ready = false;
   }
-  async init() {
-    const saved = await this.adapter.load();
-    if (saved) this.state = { ...this.state, ...saved };
-    const s = this.state;
-    if (!s.shifts?.length) s.shifts = structuredClone(DEFAULT_SHIFTS);
-    if (!s.legend?.length) s.legend = structuredClone(DEFAULT_LEGEND);
-    s.days ??= {}; s.monthNotes ??= {}; s.closedDow ??= -1;
-    this.emit();
+  async connect(uid, { onStatus, onReady }) {
+    this.cloud = await this.connector(uid, {
+      onStatus,
+      onData: (data, isNew) => {
+        const first = !this.ready;
+        if (!first && stable(data) === stable(this.state)) return; // our own write echoing back
+        this.state = data; this.ready = true; this.emit();
+        if (first) onReady(isNew);
+      },
+    });
   }
+  disconnect() { this.cloud?.stop(); }
   subscribe(fn) { this.subs.add(fn); }
   emit() { this.subs.forEach(fn => fn(this.state)); }
-  async commit(silent = false) {
+  commit(silent = false) {
     if (!silent) this.emit();
-    try { await this.adapter.save(this.state); this.onStatus('saved'); } catch { this.onStatus('error'); }
+    this.cloud?.save(this.state);
   }
   addStaff(name, role = '') {
     name = name.trim();
@@ -100,16 +96,56 @@ export class Store {
     if (!n.todo && !n.notes) delete this.state.monthNotes[monthKey];
     return this.commit(true);
   }
-  hasWeek(monday) {
-    return Array.from({ length: 7 }, (_, i) => toKey(addDays(monday, i))).some(k => this.state.schedule[k]);
+  // Runs a change on some dates and returns an undo() that restores only those dates.
+  change(keys, fn) {
+    const before = keys.map(k => [k, structuredClone(this.state.schedule[k]), structuredClone(this.state.days[k])]);
+    fn();
+    this.commit();
+    return () => {
+      for (const [k, list, meta] of before) {
+        if (list) this.state.schedule[k] = list; else delete this.state.schedule[k];
+        if (meta) this.state.days[k] = meta; else delete this.state.days[k];
+      }
+      this.commit();
+    };
   }
-  copyWeek(from, to) {
-    const ids = new Set(this.state.staff.map(s => s.id));
+  clearDay(key) {
+    return this.change([key], () => { delete this.state.schedule[key]; delete this.state.days[key]; });
+  }
+  // { 0: entries, ..., 6: entries }, Monday = 0. An object because Firestore rejects nested arrays.
+  getWeek(monday) {
+    const week = {};
     for (let i = 0; i < 7; i++) {
-      const src = this.state.schedule[toKey(addDays(from, i))] || [], dst = toKey(addDays(to, i));
-      const copy = src.filter(e => ids.has(e.staffId)).map(e => ({ ...e }));
-      if (copy.length) this.state.schedule[dst] = copy; else delete this.state.schedule[dst];
+      const k = toKey(addDays(monday, i)), list = this.state.schedule[k];
+      if (list?.length && !isClosed(this.state, k)) week[i] = structuredClone(list);
     }
-    return this.commit();
+    return week;
+  }
+  // Never empties a day: closed dates and lineups with no current staff are skipped.
+  paste(changes) {
+    const staff = new Set(this.state.staff.map(s => s.id));
+    const shifts = new Set([...this.state.shifts.map(s => s.id), OFF, 'custom']);
+    const todo = Object.entries(changes)
+      .filter(([k]) => !isClosed(this.state, k))
+      .map(([k, list]) => [k, list.filter(e => staff.has(e.staffId)).map(e => ({ ...e, shiftId: shifts.has(e.shiftId) ? e.shiftId : 'custom' }))])
+      .filter(([, list]) => list.length);
+    if (!todo.length) return null;
+    return { undo: this.change(todo.map(([k]) => k), () => todo.forEach(([k, list]) => { this.state.schedule[k] = list; })) };
+  }
+  pasteWeek(week, monday) {
+    return this.paste(Object.fromEntries(Object.entries(week).map(([i, list]) => [toKey(addDays(monday, +i)), list])));
+  }
+  saveTemplate(name, monday) {
+    const week = this.getWeek(monday);
+    name = name.trim();
+    if (!name || !Object.keys(week).length) return false;
+    const old = this.state.templates.find(t => t.name.toLowerCase() === name.toLowerCase());
+    if (old) Object.assign(old, { name, week }); else this.state.templates.push({ id: uid(), name, week });
+    this.commit();
+    return true;
+  }
+  removeTemplate(id) {
+    this.state.templates = this.state.templates.filter(t => t.id !== id);
+    this.commit();
   }
 }

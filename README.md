@@ -1,42 +1,26 @@
 # Lineup Builder
 
-Plain HTML, CSS and JS (ES modules). No build step.
-
-## Structure
-```
-index.html
-css/styles.css
-assets/logo.png
-js/
-  app.js                    wiring: state, events, tabs
-  print.js                  letter landscape week and month sheets: Save PNG and Print
-  store.js                  state + actions (staff, shifts, setDay, copyWeek)
-  config.js                 default shifts, storage key
-  auth.js                   Firebase email/password sign-in
-  firebase.js               shared Firebase init
-  utils.js                  dates, time formatting, escaping
-  adapters/
-    localAdapter.js         localStorage (active)
-    firestoreAdapter.js     Firestore (stub, swap in later)
-  views/
-    calendar.js             week + month rendering
-    staff.js                staff + shift defaults
-    lineup.js               day lineup dialog
-```
-Data: `{ staff:[{id,name}], shifts:[{id,label,start,end}], schedule:{ "YYYY-MM-DD":[{staffId,shiftId,start,end}] } }`
-
-## Run locally
-ES modules need a server: `python3 -m http.server`, then open http://localhost:8000
-
-## Deploy
-Push to GitHub, then Settings > Pages > Deploy from branch > `main` / root.
-
-## Add Firestore
-Fill the config in `js/adapters/firestoreAdapter.js`, then swap the import in `js/app.js`.
-The store only calls `load()` and `save()`.
+Plain HTML, CSS and JS (ES modules). No build step. Each account has its own private lineups.
 
 ## Firebase setup
-1. Authentication > Sign-in method: enable Email/Password.
-2. Authentication > Users: add each person who may edit (no public sign-up in the app).
-3. Firestore > Rules: paste `firestore.rules`, put those same emails in the allowlist, Publish.
-4. Authentication > Settings > Authorized domains: add `yourusername.github.io`.
+1. Authentication > Sign-in method: enable **Email/Password** and **Google**.
+2. Authentication > Settings > Authorized domains: add `yourusername.github.io`.
+3. Firestore Database: create it, then Rules: paste `firestore.rules` and Publish.
+
+## Run and deploy
+Local: `python3 -m http.server`, then open http://localhost:8000
+Deploy: push to GitHub, then Settings > Pages > `main` / root.
+
+## Copy and reuse
+- **Copy day**, then tap each day to paste. **Done** or Esc stops.
+- **Copy week**, move to another week, **Paste here**.
+- **Repeat last week** copies the previous week in one tap.
+- **Saved weeks** keeps named lineups to reuse.
+
+Pasting never empties a day, skips closed days, and has Undo.
+
+## Data
+```
+users/{uid}                    staff, shifts, legend, closedDow, templates
+users/{uid}/months/{YYYY-MM}   schedule, days, todo, notes
+```

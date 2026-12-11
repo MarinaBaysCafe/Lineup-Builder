@@ -49,3 +49,4 @@ export function isClosed(state, key) {
 export function staffColor(state, s) {
   return s.color || STAFF_COLORS[Math.max(state.staff.indexOf(s), 0) % STAFF_COLORS.length];
 }
+export const dayLabel = key => new Date(key + 'T00:00').toLocaleDateString('en', { weekday: 'short', month: 'short', day: 'numeric' });

@@ -1,7 +1,7 @@
 import { fmtRange, esc, OFF, isClosed, staffColor } from '../utils.js';
 import { missingShifts } from './calendar.js';
 
-export function openLineup(store, key, dlg) {
+export function openLineup(store, key, dlg, { onCopy, onClear }) {
   const { staff, shifts, schedule, legend, days } = store.state;
   const meta = days[key] || {};
   const closed0 = isClosed(store.state, key);
@@ -34,7 +34,7 @@ export function openLineup(store, key, dlg) {
       ${staff.length ? `<p class="hint">Check the people working. Pick a shift or set custom hours.</p><button class="linkbtn" data-x="all">Select all</button><p class="warnline" id="warn" hidden></p><div class="rows">${rows}</div>` : '<p>Add staff in Staff &amp; shifts to build a lineup.</p>'}
     </div>
     <div class="acts"><button class="btn alt" data-x="cancel">Cancel</button>
-    <button class="btn danger" data-x="clear">Clear day</button><button class="btn" data-x="save">Save</button></div></div>`;
+    <button class="btn danger" data-x="clear">Clear day</button><button class="btn alt" data-x="copy">Save &amp; copy</button><button class="btn" data-x="save">Save</button></div></div>`;
 
   const $ = s => dlg.querySelector(s);
   const collect = () => [...dlg.querySelectorAll('.row')].filter(r => r.querySelector('[type=checkbox]').checked).map(row => {
@@ -68,15 +68,17 @@ export function openLineup(store, key, dlg) {
       e.target.textContent = on ? 'Select none' : 'Select all';
       return warn();
     }
-    if (x === 'save') {
+    if (x === 'save' || x === 'copy') {
       const closed = $('#closed').checked;
       const entries = closed ? [] : collect();
       if (entries.some(en => en.shiftId !== OFF && (!en.start || !en.end))) return;
       const m = { crossed: $('#crossed').checked, mark: dlg.querySelector('[name=mark]:checked')?.value || '' };
       if (closed !== closedDefault) m.closed = closed;
-      await store.setDay(key, entries, m);
-    } else if (x === 'clear') await store.setDay(key, [], {});
+      store.setDay(key, entries, m);
+    }
     dlg.close();
+    if (x === 'copy') onCopy(key);
+    if (x === 'clear') onClear(store.clearDay(key));
   };
   syncClosed();
   dlg.showModal();

@@ -1,23 +1,56 @@
-// Data lives in one doc: lineups/{TEAM_ID} { staff, shifts, schedule }
-// localStorage is kept as an offline cache and load fallback.
-import { localAdapter } from './localAdapter.js';
+// Per-user realtime sync. Only documents that changed are written.
 import { firebase } from '../firebase.js';
+import { toDocs, fromDocs, stable } from '../model.js';
 
-const TEAM_ID = 'marina-bay';
-const ref = async () => { const f = await firebase(); return { fs: f.fs, ref: f.fs.doc(f.db, 'lineups', TEAM_ID) }; };
+export async function connectCloud(uid, { onData, onStatus }) {
+  const { fs, db } = await firebase();
+  const userRef = fs.doc(db, 'users', uid);
+  const monthsRef = fs.collection(db, 'users', uid, 'months');
+  const known = new Map(); // doc id ('' = settings) -> JSON Firestore currently has
+  let settings, months, timer, loaded = false, failed = false;
 
-export const firestoreAdapter = {
-  async load() {
-    try {
-      const { fs, ref: r } = await ref();
-      const snap = await fs.getDoc(r);
-      if (snap.exists()) { const d = snap.data(); await localAdapter.save(d); return d; }
-    } catch (err) { console.warn('Firestore load failed, using local cache', err); }
-    return localAdapter.load();
-  },
-  async save(state) {
-    await localAdapter.save(state);
-    const { fs, ref: r } = await ref();
-    await fs.setDoc(r, JSON.parse(JSON.stringify(state))); // throws on failure so the UI can warn
-  },
-};
+  function update() {
+    if (!settings || !months) return;
+    const cached = settings.metadata.fromCache || months.metadata.fromCache;
+    // An empty cache does not prove the account is empty. Wait, or an edit could overwrite real data.
+    if (!loaded && cached && (!settings.exists() || (months.empty && navigator.onLine))) return;
+    loaded = true;
+    const data = Object.fromEntries(months.docs.map(d => [d.id, d.data()]));
+    known.clear();
+    if (settings.exists()) known.set('', stable(settings.data()));
+    for (const [id, m] of Object.entries(data)) known.set(id, stable(m));
+    onData(fromDocs(settings.data(), data), !settings.exists() && months.empty);
+    const pending = settings.metadata.hasPendingWrites || months.metadata.hasPendingWrites;
+    onStatus(failed ? 'error' : !navigator.onLine ? 'offline' : pending ? 'saving' : 'saved');
+  }
+  // Both listeners fire for one batch; wait for both before rebuilding state.
+  const queue = () => { clearTimeout(timer); timer = setTimeout(update); };
+  const deny = err => { console.error(err); onStatus('denied'); };
+  const opts = { includeMetadataChanges: true };
+  const offs = [
+    fs.onSnapshot(userRef, opts, s => { settings = s; queue(); }, deny),
+    fs.onSnapshot(monthsRef, opts, s => { months = s; queue(); }, deny),
+  ];
+  addEventListener('online', queue);
+  addEventListener('offline', queue);
+
+  return {
+    save(state) {
+      const docs = toDocs(state);
+      const next = new Map([['', docs.settings], ...Object.entries(docs.months)]);
+      const ref = id => id ? fs.doc(monthsRef, id) : userRef;
+      const batch = fs.writeBatch(db);
+      let changes = 0;
+      failed = false;
+      for (const [id, data] of next) {
+        const json = stable(data);
+        if (known.get(id) === json) continue;
+        batch.set(ref(id), JSON.parse(json)); known.set(id, json); changes++;
+      }
+      for (const id of [...known.keys()]) if (!next.has(id)) { batch.delete(ref(id)); known.delete(id); changes++; }
+      // Not awaited: it only settles after the server replies, which never happens while offline.
+      if (changes) batch.commit().catch(err => { console.error(err); failed = true; onStatus('error'); });
+    },
+    stop() { clearTimeout(timer); offs.forEach(off => off()); },
+  };
+}
